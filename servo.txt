@@ -1,0 +1,70 @@
+class Servo:
+
+    """
+    คลาสอย่างง่ายสำหรับควบคุมเซอร์โว (Hobby Servos) เช่น SG90 หรือ MG996R
+    
+    ตั้งค่าเริ่มต้นสำหรับเซอร์โวมาตรฐาน 0-180 องศา (min_us=600, max_us=2400, angle=180).
+    
+    Args:
+        pin: พินที่เชื่อมต่อกับเซอร์โว (เช่น pin0, pin1)
+        freq (int): ความถี่ของสัญญาณ PWM, เป็นเฮิรตซ์ (ปกติคือ 50 Hz).
+        min_us (int): ความกว้างพัลส์ต่ำสุด (ไมโครวินาที, us) ที่ 0 องศา.
+        max_us (int): ความกว้างพัลส์สูงสุด (ไมโครวินาที, us) ที่ 180 องศา.
+        angle (int): ช่วงมุมสูงสุดที่เซอร์โวสามารถหมุนได้ (ปกติคือ 180).
+
+    Usage:
+        จาก MicroPython/Microbit (ตัวอย่าง):
+        import microbit
+        servo = Servo(microbit.pin0)
+        servo.write_angle(90)  # หมุนไปที่ 90 องศา
+    """
+
+    def __init__(self, pin, freq=50, min_us=600, max_us=2400, angle=180):
+        self.min_us = min_us
+        self.max_us = max_us
+        self.us = 0
+        self.freq = freq
+        self.angle = angle
+        self.pin = pin
+        
+        # คำนวณช่วงเวลา Analog (Analog Period) ที่ใช้ในการตั้งค่า PWM
+        # แปลง hertz (freq) เป็น miliseconds (ms)
+        analog_period = round((1 / self.freq) * 1000)
+        self.pin.set_analog_period(analog_period)
+
+    def write_us(self, us):
+        """
+        ตั้งค่าความกว้างพัลส์ (Pulse Width) โดยตรงเป็นไมโครวินาที (us).
+        จำกัดค่า us ให้อยู่ในช่วง [min_us, max_us]
+        """
+        # จำกัดค่า us ให้อยู่ในช่วง [self.min_us, self.max_us] เพื่อความปลอดภัย
+        us = min(self.max_us, max(self.min_us, us))
+        
+        # คำนวณ Duty Cycle สำหรับ MicroPython/Microbit (มักใช้ค่า 0-1023)
+        # duty = us * (1024 * freq) / 1,000,000 (ใช้การหารจำนวนเต็ม // เพื่อความเร็ว)
+        duty = round(us * 1024 * self.freq // 1000000)
+        
+        self.pin.write_analog(duty)
+        # ตั้งค่า Digital เป็น 0 เพื่อหยุดการส่งสัญญาณทันทีหลังการเขียนค่า Analog (เพื่อประหยัดพลังงาน)
+        # หมายเหตุ: การทำงานนี้ขึ้นอยู่กับแพลตฟอร์ม Microcontroller ที่ใช้
+        # self.pin.write_digital(0)
+
+    def write_angle(self, degrees=None):
+        """
+        หมุนเซอร์โวไปยังมุมที่กำหนด โดยจำกัดมุมให้อยู่ในช่วง [0, self.angle]
+        """
+        if degrees is None:
+            degrees = 0
+        
+        # 1. การจำกัดค่ามุม (Clamping)
+        # ตรวจสอบให้แน่ใจว่ามุมที่ป้อนเข้ามาอยู่ระหว่าง 0 และ self.angle (180 องศา)
+        degrees = max(0, min(degrees, self.angle)) 
+        
+        # 2. การคำนวณความกว้างพัลส์ (us)
+        # แปลงมุมที่จำกัดแล้ว (degrees) ให้เป็นความกว้างพัลส์ (us)
+        total_range = self.max_us - self.min_us
+        # us = min_us + (range_us / angle_total) * degrees
+        us = self.min_us + total_range * degrees // self.angle
+        
+        # 3. ส่งสัญญาณ PWM
+        self.write_us(us)
